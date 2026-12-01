@@ -1,5 +1,7 @@
 #include "commands.h"
 #include "dir.h"
+#include "create.h"
+#include "read.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -9,7 +11,7 @@ void shell_init(shell_state *state) {
 	state->cwd_path[0] = '\0';
 }
 
-static int check_args(tokenlist *tokens, size_t expected) {
+int check_args(tokenlist *tokens, size_t expected) {
 	if (tokens->size != expected) {
 		fprintf(stderr, "Error: %s: incorrect number of arguments (expected %zu, got %zu)\n",
 			tokens->items[0], expected - 1, tokens->size - 1);
@@ -131,6 +133,13 @@ static const command commands[] = {
 	{ "info", cmd_info },
 	{ "ls",   cmd_ls },
 	{ "cd",   cmd_cd },
+	{ "mkdir", cmd_mkdir },
+	{ "creat", cmd_creat },
+	{ "open",  cmd_open },
+	{ "close", cmd_close },
+	{ "lsof",  cmd_lsof },
+	{ "lseek", cmd_lseek },
+	{ "read",  cmd_read },
 };
 
 int dispatch(shell_state *state, tokenlist *tokens) {

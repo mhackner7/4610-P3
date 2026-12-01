@@ -12,6 +12,9 @@ typedef struct {
 	char cwd_path[MAX_PATH_LEN]; /* "" at root, otherwise "/DIR1/DIR2" */
 } shell_state;
 
+/* Prints an error and returns 0 if tokens does not have exactly `expected` items. */
+int check_args(tokenlist *tokens, size_t expected);
+
 void shell_init(shell_state *state);
 
 /* Runs one command line. Returns 1 if the shell should exit, 0 otherwise. */
