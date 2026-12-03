@@ -1,5 +1,8 @@
 #include <stdio.h>
 #include <stdint.h>
+#include <stdbool.h>
+#include "commands.h"
+#include "read.h"
 
 #define FILE_DOESNT_EXIST -1
 #define IS_DIRECTORY -2
@@ -15,4 +18,6 @@ int move(char*, char*, FILE*, uint32_t); //first char is argument 1 second char 
 					 //returns 0 for success, returns file_doesnt_exist if argument 1 doesnt exist in the directory, returns is_file argument 2 is a file
 					 // returns is opened if argument 1 is opened
 
+void cmd_write(shell_state *state, tokenlist *tokens);
+void cmd_move(shell_state *state, tokenlist *tokens);
 
