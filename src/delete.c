@@ -2,6 +2,36 @@
 #include "helpers.h"
 #include <string.h>
 
+void cmd_rm(shell_state *state, tokenlist *tokens)
+	{
+	if (!check_args(tokens, 2)) //check arguments
+		return;
+	str_upr(tokens->items[1]);
+	uint32_t dir_clus = state->cwd_cluster; //cluster of current directory
+	FILE* fptr = state->fs.img; //file ptr
+	int x = rm(tokens->items[1],dir_clus,fptr,true);
+	if (x == FILE_IS_OPENED)
+		fprintf(stderr, "Error: %s is opened\n",tokens->items[1]);
+	else if (x == FILE_DOESNT_EXIST)
+		fprintf(stderr, "Error: %s wasnt found\n",tokens->items[1]);
+	else if (x == IS_DIRECTORY)
+		fprintf(stderr, "Error: %s is a directory, use rmdir instead\n",tokens->items[1]);
+	}
+void cmd_rmdir(shell_state *state, tokenlist *tokens)
+	{
+	if (!check_args(tokens, 2)) //check arguments
+		return;
+	str_upr(tokens->items[1]);
+	uint32_t dir_clus = state->cwd_cluster; //cluster of current directory
+	FILE* fptr = state->fs.img; //file ptr
+	int x = rm(tokens->items[1],dir_clus,fptr,false);
+	if (x == DIR_NOT_EMPTY)
+		fprintf(stderr, "Error: %s is not empty\n",tokens->items[1]);
+	else if (x == FILE_DOESNT_EXIST)
+		fprintf(stderr, "Error: %s wasnt found\n",tokens->items[1]);
+	else if (x == IS_FILE)
+		fprintf(stderr, "Error: %s is a file, use rm instead\n",tokens->items[1]);
+	}
 void free_cluster(uint32_t entry, uint32_t fs, FILE* fptr)
 	{
 	long startPoint = ftell(fptr);
@@ -50,8 +80,10 @@ int rm(char* filename, uint32_t dir_cluster, FILE* fptr, bool isFile)
         fread(&sectors_per_fat, 4,1,fptr); //read 4 bytes once
 
         fseek(fptr,13,SEEK_SET);
-        short sectors_per_cluster;
-        fread(&sectors_per_cluster, 1,1,fptr); //read 1 byte once
+        char spc;
+	short sectors_per_cluster;
+        fread(&spc, 1,1,fptr); //read 1 byte once
+	sectors_per_cluster = (short)spc;
 
         uint32_t data_start = bytes_per_sector* (reserved_sector_count + (num_fats*sectors_per_fat));
 
@@ -75,9 +107,9 @@ int rm(char* filename, uint32_t dir_cluster, FILE* fptr, bool isFile)
                 fread(name, 1, 12, fptr);
                 char attr = name[11]; //attribute
                 name[11] = '\0'; //null terminate
+		
                 if (!(attr == 0x0F || (unsigned char)name[0] == 0xE5)) //if its a longname entry or a deleted file, ignore
                         {
-        
                 int x = 0;
                 while (x < 11 && name[x] != ' ')
                         {x++;}
@@ -88,7 +120,6 @@ int rm(char* filename, uint32_t dir_cluster, FILE* fptr, bool isFile)
                 fileCount++;
                 } while(curCluster < 0x0FFFFFF8 && (name[0] != '\0') && (strcmp(name,filename) != 0));
 	fseek(fptr, -32, SEEK_CUR); //make up for it advancing before leaving loop
-	long fileOffset = ftell(fptr); //fileOffset is now the entry of the file we are removing
 	
 	if (strcmp(name,filename) != 0) //we are at the end of directory, couldnt find file
 		{
@@ -103,7 +134,10 @@ int rm(char* filename, uint32_t dir_cluster, FILE* fptr, bool isFile)
 		return IS_DIRECTORY;
 	else if (attr != 16 && !isFile)
 		return IS_FILE;
-	//CHECK IF FILE IS CLOSED
+
+	if (isFile && find_open_file(dir_cluster, filename) != NULL) //check if its opened
+		return FILE_IS_OPENED;
+
 	fseek(fptr,14,SEEK_CUR); //go to lo bits cluster
 	short loBits;
 	fread(&loBits, 2,1,fptr);
@@ -142,10 +176,12 @@ int rm(char* filename, uint32_t dir_cluster, FILE* fptr, bool isFile)
                 	} while(newCurCluster < 0x0FFFFFF8 && (firstByte != '\0'));
 		//we good
 		}
-
 	uint32_t bytes_per_fat = sectors_per_fat * bytes_per_sector;
-	for (int k = 0; k < num_fats; k++)
-		free_cluster(fileClus, fat_start + (bytes_per_fat * k),fptr); //do for each fat	
+	if (fileClus != 0) //if file has clusters allocated
+	{
+		for (int k = 0; k < num_fats; k++)
+			free_cluster(fileClus, fat_start + (bytes_per_fat * k),fptr); //do for each fat	
+	}
 	//fat is clear
 	fseek(fptr, entryPoint+32, SEEK_SET); //jump to next entry
 

@@ -1,4 +1,17 @@
 #include "helpers.h"
+#include <ctype.h>
+
+void str_upr(char* s)
+	{
+	int i = 0;
+	while (s[i] != '\0')
+		{
+		if (isalpha(s[i]))
+			s[i] = toupper(s[i]);
+		i++;
+		}
+	}
+
 void list_dir(uint32_t dir, FILE* fptr)
         {
         fseek(fptr, 44, SEEK_SET); //seek to root cluster
@@ -61,14 +74,17 @@ void list_dir(uint32_t dir, FILE* fptr)
 
 uint32_t find_next_cluster(int cur, uint32_t fs, FILE* fptr)
         {
+	long startPoint = ftell(fptr);
         uint32_t x;
         fseek(fptr,fs + (4*cur) ,SEEK_SET); //seek to the cur'th entry of the ffat
         fread(&x, 4, 1, fptr); //read it
         return x;
+	fseek(fptr,startPoint,SEEK_SET); //restore start point
         }
 
-void new_cluster(uint32_t startClus,uint32_t fs, FILE* fptr) //allocates 1 new cluster for a file with starting cluster startClus 
+uint32_t new_cluster(uint32_t startClus,uint32_t fs, FILE* fptr) //allocates 1 new cluster for a file with starting cluster startClus 
         {
+	long startPoint = ftell(fptr);
         uint32_t last = -1;
         uint32_t cur = startClus;
         while (cur >= 2 &&cur < 0x0FFFFFF8) //while the next fat entry is valid
@@ -78,21 +94,24 @@ void new_cluster(uint32_t startClus,uint32_t fs, FILE* fptr) //allocates 1 new c
                 }
         //last is the entry in the fat which points to the end of file one
         //now lets find an empty fat entry
-        uint32_t freeClus; //the entry in the fat which is free
         uint32_t i = 2;
         while (find_next_cluster(i++,fs,fptr) != 0) //read the various fat entries untill they are 0
                 { }
         i--; //i is now the fat entry which is all zeros
-        fseek(fptr,fs + (last*4), SEEK_SET); //file pointer is now pointing at the entry that shows 0xFFFF...
-        fwrite(&i, 4, 1, fptr); //fat[last] = i write 4 bytes once from i to that fat
+        if (last != -1) //if we are allocating to a new file
+		{
+		fseek(fptr,fs + (last*4), SEEK_SET); //file pointer is now pointing at the entry that shows 0xFFFF...
+	        fwrite(&i, 4, 1, fptr); //fat[last] = i write 4 bytes once from i to that fat
+		}
         fseek(fptr, fs + (4*i), SEEK_SET); //file pointer point to the free slot 
         uint32_t freeNum = 0x0FFFFFFF; //represents a free cluster
         fwrite(&freeNum, 4, 1, fptr); //writes the end marker where the free cluster was
+	fseek(fptr,startPoint, SEEK_SET); //restore fptr
+	return i;
         }
-uint32_t cluster_to_byte(int x, uint32_t ds, short bps , short spc)
+long cluster_to_byte(int x, uint32_t ds, short bps , short spc)
         {
-
-return ds + ((x-2) * spc * bps);
+	return ds + ((x-2) * spc * bps);
 
         }
 

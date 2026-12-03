@@ -2,6 +2,8 @@
 #include "dir.h"
 #include "create.h"
 #include "read.h"
+#include "update.h"
+#include "delete.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -140,6 +142,10 @@ static const command commands[] = {
 	{ "lsof",  cmd_lsof },
 	{ "lseek", cmd_lseek },
 	{ "read",  cmd_read },
+	{ "rm", cmd_rm },
+	{ "rmdir", cmd_rmdir },
+	{ "mv", cmd_move },
+	{ "write", cmd_write},
 };
 
 int dispatch(shell_state *state, tokenlist *tokens) {

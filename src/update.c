@@ -3,6 +3,38 @@
 #include <stdlib.h>
 #include <string.h>
 
+void cmd_write(shell_state *state, tokenlist *tokens)
+	{
+        if (!check_args(tokens, 3)) //check arguments
+                return;
+        uint32_t dir_clus = state->cwd_cluster; //cluster of current directory
+        FILE* fptr = state->fs.img; //file ptr
+	str_upr(tokens->items[1]);
+	printf("h");
+	int x = write(tokens->items[1], tokens->items[2], fptr, dir_clus);
+	if (x == FILE_IS_CLOSED)
+		fprintf(stderr,"Error: %s is not open for writing\n", tokens->items[1]);
+	else if (x == FILE_DOESNT_EXIST)
+		fprintf(stderr,"Error: %s wasnt found\n", tokens->items[1]);
+	else if (x == IS_DIRECTORY)
+		fprintf(stderr,"Error: %s is a directory\n", tokens->items[1]);
+	}
+void cmd_move(shell_state *state, tokenlist *tokens)
+	{
+        if (!check_args(tokens, 3)) //check arguments
+                return;
+	str_upr(tokens->items[1]);
+	str_upr(tokens->items[2]);
+        uint32_t dir_clus = state->cwd_cluster; //cluster of current directory
+        FILE* fptr = state->fs.img; //file ptr
+	int x = move(tokens->items[1], tokens->items[2], fptr, dir_clus);
+	if (x == FILE_DOESNT_EXIST)
+		fprintf(stderr,"Error: %s wasnt found\n",tokens->items[1]); 	
+	else if (x == IS_FILE)
+		fprintf(stderr,"Error: %s is a file\n",tokens->items[2]); 	
+	else if (x == FILE_IS_OPENED)
+		fprintf(stderr,"Error: %s must be closed\n",tokens->items[1]); 	
+	}
 int move(char* arg1, char* arg2, FILE* fptr, uint32_t dir_cluster)
 	{
 	fseek(fptr, 44, SEEK_SET); //seek to root cluster
@@ -27,8 +59,10 @@ int move(char* arg1, char* arg2, FILE* fptr, uint32_t dir_cluster)
 	fread(&sectors_per_fat, 4,1,fptr); //read 4 bytes once
 
 	fseek(fptr,13,SEEK_SET);
+	char spc;
 	short sectors_per_cluster;
-	fread(&sectors_per_cluster, 1,1,fptr); //read 1 byte once
+	fread(&spc, 1,1,fptr); //read 1 byte once
+	sectors_per_cluster = (short)spc;
 
 	uint32_t data_start = bytes_per_sector* (reserved_sector_count + (num_fats*sectors_per_fat));
 
@@ -92,7 +126,10 @@ int move(char* arg1, char* arg2, FILE* fptr, uint32_t dir_cluster)
 		{
 		return FILE_DOESNT_EXIST;
 		}	
-	//CHECK IF ARG1 IS OPENED, IT MUST BE CLOSED TO BE MOVED
+	
+	if (from[11] != (char)16 && find_open_file(dir_cluster,arg1) != NULL) //if file is closed and is a file
+		return FILE_IS_OPENED;
+
 	if (!foundTo) //destination doesnt exist, rename first argument entry to arg 2
 		{
 		fseek(fptr, fromOffset, SEEK_SET); //jump to first argument entry
@@ -156,11 +193,6 @@ int move(char* arg1, char* arg2, FILE* fptr, uint32_t dir_cluster)
 
 int write(char* filename, char* string, FILE* fptr, uint32_t dir_cluster)
 	{
-char test = '"';
-if (!( (string[0] == test) && (string[strlen(string)-1] == test) ) )
-	{
-	return NOT_A_STRING;	
-	}
 // im gonna use these values a lot so i dont want to re-read them for 
 fseek(fptr, 11, SEEK_SET); //11th byte should be the bytes per sector
 short bytes_per_sector;
@@ -181,7 +213,9 @@ fread(&sectors_per_fat, 4,1,fptr); //read 4 bytes once
 
 fseek(fptr,13,SEEK_SET);
 short sectors_per_cluster;
-fread(&sectors_per_cluster, 1,1,fptr); //read 1 byte once
+char spc;
+fread(&spc, 1,1,fptr); //read 1 byte once
+sectors_per_cluster = (short)spc;
 
 uint32_t data_start = bytes_per_sector* (reserved_sector_count + (num_fats*sectors_per_fat));
 
@@ -193,14 +227,15 @@ uint32_t bytes_per_cluster = sectors_per_cluster * bytes_per_sector;
 
 char attr; //the attribute byte
 int x = 0;
+uint32_t curCluster = dir_cluster;
 	fseek(fptr, dir_offset, SEEK_SET);
 	char name[11]; //the name of a file is 11 bytes including null terminator
 
 	do 	{ 
 		if (x >= bytes_per_cluster/32)
 			{			
-			dir_cluster = find_next_cluster(dir_cluster, fat_start, fptr); //update the cluster we are looking at to the next one 
-			uint32_t newByte = cluster_to_byte(dir_cluster, data_start, bytes_per_cluster, sectors_per_cluster); //seek to the beggining of that new cluster
+			curCluster = find_next_cluster(curCluster, fat_start, fptr); //update the cluster we are looking at to the next one 
+			uint32_t newByte = cluster_to_byte(curCluster, data_start, bytes_per_cluster, sectors_per_cluster); //seek to the beggining of that new cluster
 			fseek(fptr, newByte, SEEK_SET);
 			x = 0; //reset counter
 			}	
@@ -229,6 +264,10 @@ int x = 0;
 		{
 		return IS_DIRECTORY;
 		}
+	open_file* fileInfo = find_open_file(dir_cluster,filename);
+	if (fileInfo == NULL || (fileInfo != NULL && (fileInfo->mode != MODE_WRITE && fileInfo->mode != (MODE_WRITE+MODE_READ))) ) //it is not open for writing
+		return FILE_IS_CLOSED;
+	uint32_t fileOffset = fileInfo->offset; //get the file offset
 	short FsClusLo; //lo bits of the first cluster to the file we are trying to write to
 	fseek(fptr, -6, SEEK_CUR);
 	fread(&FsClusLo, 2, 1, fptr); //read the lo order bits
@@ -237,30 +276,37 @@ int x = 0;
 	fread(&FsClusHi, 2,1,fptr);
 	FsClusHi = FsClusHi << 16; //move it back 2 bytes
 	uint32_t fileClus = (uint32_t)FsClusHi + FsClusLo; //should be the first cluster of the file we are trying to write to
-
+	uint32_t bytes_per_fat = sectors_per_fat * bytes_per_sector;
+	
+	if (fileClus == 0) //this is a brand new file, lets allocate it an empty cluster
+		{
+		uint32_t i;
+		for (int k = 0; k < num_fats; k++) //do for each fat
+			i = new_cluster(fileClus,fat_start + (bytes_per_fat * k),fptr);
+		short newLoBit = (short)(i & 0x0000FFFF ); //extract the lower 2 bytes
+		short newHiBit = (short)(i & 0xFFFF0000); //extract the high 2 bytes
+		fseek(fptr, -2, SEEK_CUR); //move it to high bits section
+		fwrite(&newHiBit,2,1,fptr); //write those 2 bytes
+		fseek(fptr, 4, SEEK_CUR); //move it to low bits section
+		fwrite(&newLoBit,2,1,fptr); //write those 2 bytes
+		fileClus = i; //update fileClus
+		fseek(fptr,-6,SEEK_CUR); //move pointer back to where it started
+		}
 	uint32_t fileSize;
 	fseek(fptr, 6, SEEK_CUR); //its at ofset 22, move it to 28 for the size
 	fread(&fileSize, 4,1,fptr); //read 4 bytes for the size
-	char* writeString = malloc(sizeof(char) * strlen(string) -1);
-	int k = 0;
-	for (int i = 0; i <= strlen(string); i++)
-		{
-		if (string[i] != '\"')
-			{
-			writeString[k++] = string[i]; //make a new string without the quotations
-			}
-		}
 	uint32_t fileClusterCount = (fileSize + bytes_per_cluster - 1) / bytes_per_cluster; //how many allocated clusters the file currently has
 	uint32_t newClusterCount = fileClusterCount; //how many alloicated clusters the file will need
-	uint32_t charsToWrite = strlen(writeString);
-	if (charsToWrite > fileSize) //CHANGE TO OFFSET + STRLEN
+	uint32_t charsToWrite = strlen(string);
+	uint32_t newSize = charsToWrite + fileOffset; //make this a variable so we can use it in fwrite
+	if (fileOffset + charsToWrite > fileSize)
 		{
-		newClusterCount = (charsToWrite + bytes_per_cluster - 1) / bytes_per_cluster; //CHANGE TO OFFSET + CHARS TO WRITE
+		newClusterCount = (fileOffset + charsToWrite + bytes_per_cluster - 1) / bytes_per_cluster;
 		fseek(fptr,-4,SEEK_CUR); //at byte 32 rn, go back 4
-		fwrite(&charsToWrite,4,1,fptr); //change that size
+		fwrite(&newSize,4,1,fptr); //change that size
 		}
-	//FSEEK TO OFFSET BYTES AHEAD FROM CURRENT POSITION
-	uint32_t bytes_per_fat = sectors_per_fat * bytes_per_sector;
+	fseek(fptr, fileOffset,SEEK_CUR); //jump to the offset point in the file
+
 	if (newClusterCount > fileClusterCount) //we need to allocate new clusters in the fat
 		{
 		for (int i = 0; i < newClusterCount - fileClusterCount; i++) //we need to make some ammount of new clusters
@@ -271,23 +317,40 @@ int x = 0;
 				}
 			}
 		}
-	uint32_t curCluster = fileClus; //CHANGE TO THE CLUSTER WHICH THE FILE POINTER IS ON OFFSET / BYTES_PER_CLUSTER or smth
+	int howMany = fileOffset / bytes_per_cluster; //which cluster in the chain the file pointer starts at
+	curCluster = fileClus;
+	for (int i = 0; i < howMany; i++)
+		curCluster = find_next_cluster(curCluster, fat_start,fptr); //go to the cluster the file offset is on
 	uint32_t charsWritten = 0; //ammount of chars written thus far
+	int i = 0;
 	while (charsWritten < charsToWrite)
 		{
-		fseek(fptr, cluster_to_byte(curCluster, data_start, bytes_per_sector, sectors_per_cluster), SEEK_SET); //set fptr to start of cluster //CHANGE TO HAVE IT START AT THE SPECIFIC BYTE IF i == 0
-		if (charsToWrite - charsWritten > bytes_per_cluster) //if we are gonna write into the next cluster CHANGE TO OFFSET + 
+		if (i == 0)
+			fseek(fptr, cluster_to_byte(curCluster, data_start, bytes_per_sector, sectors_per_cluster) + (fileOffset % bytes_per_cluster) , SEEK_SET); //set fptr to start of cluster at the file pointer
+		else
+			fseek(fptr, cluster_to_byte(curCluster, data_start, bytes_per_sector, sectors_per_cluster), SEEK_SET); //set fptr to start of cluster
+		if ((i != 0 && charsToWrite - charsWritten > bytes_per_cluster) || (i == 0 && (fileOffset % bytes_per_cluster) + charsToWrite - charsWritten > bytes_per_cluster)) //if we are gonna write into the next cluster 
 			{
-			fwrite(writeString + charsWritten, sizeof(char), bytes_per_cluster, fptr); //CHANGE TO HAVE IT WRITE HOWEVER MANY BYTES UNTILL THE END OF THE CLUSTER IF i == 0
-			charsWritten += bytes_per_cluster;
+			if (i == 0)
+				{
+				fwrite(string + charsWritten, sizeof(char), bytes_per_cluster - (fileOffset % bytes_per_cluster), fptr); //write ammount of bytes left till end of cluster
+				charsWritten += bytes_per_cluster - (fileOffset % bytes_per_cluster);
+				}
+			else
+				{
+				fwrite(string + charsWritten, sizeof(char), bytes_per_cluster, fptr);				
+				charsWritten += bytes_per_cluster;
+				}
 			}
 		else
 			{
-			fwrite(writeString + charsWritten, sizeof(char), charsToWrite - charsWritten, fptr); //CHANGE TO HAVE IT WRITE HOWEVER MANY BYTES UNTILL THE END OF THE CLUSTER IF i == 0
+			fwrite(string + charsWritten, sizeof(char), charsToWrite - charsWritten, fptr); 
 			charsWritten += charsToWrite - charsWritten;
 			}	
 		curCluster = find_next_cluster(curCluster, fat_start,fptr); //go to the next cluster
+		i++;
 		}
+	fileInfo->offset = fileOffset + charsToWrite; //update the offset
 	return 0; 
 	}
 
