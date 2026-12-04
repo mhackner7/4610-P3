@@ -4,7 +4,7 @@
 ## Group Members
 - **Maxwell Hackner**:
 - **Kian Sweeney**:
-- **Liam Tingley:
+- **Liam Tingley**:
 ## Division of Labor
 
 ### Part 1: Mounting the Image
