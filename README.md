@@ -4,7 +4,7 @@
 ## Group Members
 - **Maxwell Hackner**:
 - **Kian Sweeney**:
-- **TBD**:
+- **Liam Tingley:
 ## Division of Labor
 
 ### Part 1: Mounting the Image
@@ -14,10 +14,10 @@
 - **Assigned to**: Maxwell Hackner
 
 ### Part 3: Create
-- **Assigned to**:
+- **Assigned to**: Liam Tingley
 
 ### Part 4: Read
-- **Assigned to**:
+- **Assigned to**: Liam Tingley
 
 ### Part 5: Update
 - **Assigned to**: Kian Sweeney
