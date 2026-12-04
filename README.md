@@ -3,7 +3,7 @@
 
 ## Group Members
 - **Maxwell Hackner**:
-- **TBD**:
+- **Kian Sweeney**:
 - **TBD**:
 ## Division of Labor
 
@@ -20,7 +20,7 @@
 - **Assigned to**:
 
 ### Part 5: Update
-- **Assigned to**: 
+- **Assigned to**: Kian Sweeney
 
 ### Part 6: Delete
-- **Assigned to**: 
+- **Assigned to**: Kian Sweeney 
